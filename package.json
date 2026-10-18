@@ -1,0 +1,11 @@
+{
+  "name": "remesacop",
+  "private": true,
+  "description": "App de remesas Colombia/Perú → Venezuela",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.0.11"
+  }
+}
