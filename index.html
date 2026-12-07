@@ -1480,6 +1480,23 @@ details .inner { padding: 0 20px 20px; }
         <p class="hint" id="c-hint"></p>
       </div>
 
+      <div class="card" id="ver-card">
+        <div class="card-title"><span class="icon">💰</span> Mi ganancia real (comerciante verificado)</div>
+        <p class="hint" style="margin:0">Al cliente se le entrega la misma tasa de arriba. Aquí solo cambian TUS precios: primer anuncio de comerciantes verificados. Colombia: vender, Bancolombia, 20.000 COP. Mercantil: comprar, 10.000 Bs.</p>
+        <div class="grid2" style="margin-top:8px">
+          <div><label class="lbl" for="v-cop">COP por USDT (verificado)</label><input class="key" id="v-cop" type="number" inputmode="decimal" step="any"></div>
+          <div><label class="lbl" for="v-bs">Bs por USDT (verificado)</label><input class="key" id="v-bs" type="number" inputmode="decimal" step="any"></div>
+        </div>
+        <dl class="kv" style="margin-top:8px">
+          <div><dt>Bs que obtienes</dt><dd id="v-bsobt">—</dd></div>
+          <div><dt>Bs al cliente</dt><dd id="v-bscli">—</dd></div>
+          <div><dt>Ganancia (Bs)</dt><dd id="v-gbs">—</dd></div>
+          <div class="big"><dt>Ganancia real (USDT)</dt><dd id="v-gusdt">—</dd></div>
+          <div><dt>Ganancia (COP)</dt><dd id="v-gcop">—</dd></div>
+        </dl>
+        <p class="hint" id="v-hint">Usa la misma comisión y los mismos fees de Parámetros.</p>
+      </div>
+
       <div class="card">
         <div class="card-title"><span class="icon">🧪</span> Los tres escenarios a esa tasa</div>
         <div class="tablewrap">
@@ -1888,6 +1905,48 @@ function remesaCalc(r) {
     $('statusDot').className = 'status-dot' + (ok ? '' : ' offline');
     $('statusText').textContent = ok ? 'En línea' : 'Sin conexión';
   }
+  async function fetchVerified() {
+    try {
+      var r = await fetch('/api/verificados');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      var d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'Proxy error');
+      var okC = d.cop && d.cop.price > 0, okB = d.ves && d.ves.price > 0;
+      if (okC) ver.cop = d.cop.price;
+      if (okB) ver.bs = d.ves.price;
+      if (okC || okB) ver.ts = Date.now();
+      ver.err = (okC && okB) ? null : 'No llegó el precio verificado de ' + (okC ? 'Mercantil' : okB ? 'Colombia' : 'Colombia ni Mercantil') + '.';
+    } catch (e) { ver.err = 'No se pudieron obtener los precios verificados.'; }
+    fillVer(); renderVer();
+  }
+  function fillVer() {
+    if (!unlocked) return;
+    if (document.activeElement !== $('v-cop')) $('v-cop').value = ver.cop == null ? '' : ver.cop;
+    if (document.activeElement !== $('v-bs')) $('v-bs').value = ver.bs == null ? '' : ver.bs;
+  }
+  function renderVer() {
+    if (!unlocked) return;
+    $('ver-card').style.display = pais === 'pe' ? 'none' : '';
+    if (pais === 'pe') return;
+    var c = V(), tasa = calcTasa(c).cotizar, vc = ver.cop, vb = ver.bs;
+    var ok = tasa != null && vc > 0 && vb > 0;
+    var bsO = ok ? bsObtenidos(c.monto, c.com, c.fee1, c.fee2, vc, vb) : null;
+    var bsC = ok ? bsCliente(c.dir, c.monto, tasa) : null;
+    var gBs = ok ? bsO - bsC : null, gU = ok ? gBs / vb : null;
+    $('v-bsobt').textContent = fmt(bsO, 1);
+    $('v-bscli').textContent = fmt(bsC, 1);
+    $('v-gbs').textContent = fmt(gBs, 1);
+    $('v-gusdt').textContent = fmt(gU, 3);
+    $('v-gcop').textContent = fmt(ok ? gU * vc : null, 0);
+    $('v-hint').textContent = (ver.err ? ver.err + ' ' : '') + 'Cliente a tasa ' + (tasa == null ? '—' : fmt(tasa, Math.max(2, c.dec))) + ' por ' + fmtM(c.monto) + ' COP. Misma comisión y fees de Parámetros.' + (ver.ts ? ' Actualizado ' + fmtStamp(ver.ts) + '.' : '');
+  }
+  ['v-cop', 'v-bs'].forEach(function (id) {
+    $(id).addEventListener('input', function () {
+      var v = parseFloat($(id).value);
+      ver[id === 'v-cop' ? 'cop' : 'bs'] = isFinite(v) ? v : null;
+      renderVer();
+    });
+  });
   async function fetchPrices() {
     var btn = $('btnUpdateHeader'), err = $('errorMsg');
     btn.classList.add('loading'); err.style.display = 'none';
@@ -1916,7 +1975,9 @@ function remesaCalc(r) {
       btn.classList.remove('loading');
       syncPub(); fillInputs(); renderPublic(); renderCalculos(); renderRemesas();
     }
+    fetchVerified();
   }
+  var ver = { cop: null, bs: null, ts: null, err: null };   /* precios de comerciante verificado (solo Mis cálculos, Colombia) */
   var have = { co: null, pe: null };   /* ¿llegaron los precios de cada país en la última consulta? */
   function showNet() {
     var ok = have[pais];
@@ -1964,6 +2025,7 @@ function remesaCalc(r) {
   /* ───────── inputs de configuración ───────── */
   function fillInputs() {
     if (!unlocked) return;
+    fillVer();
     document.querySelectorAll('[data-key]').forEach(function (el) { if (document.activeElement !== el) el.value = getKey(el.dataset.key); });
     var cmp = compArr();
     document.querySelectorAll('[data-comp]').forEach(function (el) { if (document.activeElement !== el) { var cv = cmp[+el.dataset.comp]; el.value = cv == null ? '' : cv; } });
@@ -2220,6 +2282,7 @@ function remesaCalc(r) {
   /* ───────── mis cálculos (interno) ───────── */
   function renderCalculos() {
     if (!unlocked) return;
+    renderVer();
     var c = V(), pe = pais === 'pe', cur = curOf(pais), pd = pe ? 3 : 2;
     var t = calcTasa(c), tasa = t.cotizar, d = Math.max(2, c.dec);
     $('c-monto-lbl').textContent = fmtM(c.monto) + ' ' + cur;
